@@ -1,4 +1,4 @@
-name: Build Watch8 APK
+name: Build Watch8 APK V9
 
 on:
   workflow_dispatch:
@@ -17,12 +17,33 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Find and extract source
+        shell: bash
+        run: |
+          if [ ! -f settings.gradle ] && [ ! -f settings.gradle.kts ]; then
+            while IFS= read -r -d '' ZIP; do
+              unzip -o "$ZIP" -d "${ZIP%.zip}"
+            done < <(find . -type f -iname '*.zip' -print0)
+          fi
+
+          PROJECT=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+
+          if [ -z "$PROJECT" ]; then
+            echo "Gradle project not found"
+            ls -la
+            exit 1
+          fi
+
+          PROJECT_DIR=$(realpath "$(dirname "$PROJECT")")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project directory: $PROJECT_DIR"
+
       - name: Prepare Android SDK
         shell: bash
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f -print -quit)
           fi
           if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             test -x "$SDKMANAGER"
@@ -34,10 +55,13 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Watch8-Tenda-SP3-v9
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
